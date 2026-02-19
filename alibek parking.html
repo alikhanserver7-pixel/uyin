@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Alibek Neon Parking 3D</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; }
+        #ui {
+            position: absolute; top: 20px; left: 20px; color: #0ff;
+            text-shadow: 0 0 10px #0ff; z-index: 10;
+        }
+        #game-title {
+            position: absolute; top: 10px; width: 100%; text-align: center;
+            color: #f0f; font-size: 32px; font-weight: bold;
+            text-shadow: 0 0 20px #f0f; pointer-events: none;
+        }
+        .controls {
+            position: absolute; bottom: 20px; right: 20px; color: #fff;
+            background: rgba(0,0,0,0.5); padding: 15px; border-radius: 10px; border: 1px solid #0ff;
+        }
+        #level-complete {
+            display: none; position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); text-align: center;
+            background: rgba(0,0,0,0.9); padding: 50px; border: 3px solid #0f0;
+            color: #0f0; border-radius: 20px; z-index: 100;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-title">ALIBEK NEON PARKING</div>
+    
+    <div id="ui">
+        <h2>Level: <span id="lvl">1</span></h2>
+        <p>Status: <span id="status">Poygani boshlang!</span></p>
+    </div>
+
+    <div id="level-complete">
+        <h1>LEVEL MUVAFFAQIYATLI O'TILDY!</h1>
+        <button onclick="nextLevel()" style="padding: 15px 30px; font-size: 20px; cursor: pointer; background: #0f0; border: none; border-radius: 5px;">Keyingi Level</button>
+    </div>
+
+    <div class="controls">
+        WASD yoki Yo'nalish tugmalari - Harakat<br>
+        SPACE - Tormoz
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        // O'yin sozlamalari
+        let scene, camera, renderer, car, parkingSpot;
+        let obstacles = [];
+        let currentLevel = 1;
+        let moveSpeed = 0;
+        let rotationSpeed = 0;
+        const keys = {};
+
+        // 1. Scene sozlash
+        function init() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.Fog(0x000000, 10, 50);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 5, 10);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            document.body.appendChild(renderer.domElement);
+
+            // Chiroqlar (Neon effekti uchun)
+            const ambientLight = new THREE.AmbientLight(0x404040, 2);
+            scene.add(ambientLight);
+
+            const pointLight = new THREE.PointLight(0x00ffff, 1, 100);
+            pointLight.position.set(5, 5, 5);
+            scene.add(pointLight);
+
+            createLevel(currentLevel);
+            animate();
+        }
+
+        // 2. Mashina yaratish (3D model o'rniga guruhlangan geometriya)
+        function createCar() {
+            const carGroup = new THREE.Group();
+            
+            // Kuzov
+            const bodyGeo = new THREE.BoxGeometry(1, 0.5, 2);
+            const bodyMat = new THREE.MeshPhongMaterial({ color: 0x00ffcc, emissive: 0x003333 });
+            const carBody = new THREE.Mesh(bodyGeo, bodyMat);
+            carGroup.add(carBody);
+
+            // Shishalar
+            const glassGeo = new THREE.BoxGeometry(0.8, 0.4, 0.8);
+            const glassMat = new THREE.MeshPhongMaterial({ color: 0x333333 });
+            const glass = new THREE.Mesh(glassGeo, glassMat);
+            glass.position.set(0, 0.3, -0.2);
+            carGroup.add(glass);
+
+            // Farlar (Neon)
+            const lightGeo = new THREE.BoxGeometry(0.2, 0.1, 0.1);
+            const lightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const headLightL = new THREE.Mesh(lightGeo, lightMat);
+            headLightL.position.set(0.3, 0, 1);
+            carGroup.add(headLightL);
+
+            return carGroup;
+        }
+
+        // 3. Level yaratish
+        function createLevel(lvl) {
+            // Eskilarni o'chirish
+            while(scene.children.length > 0){ 
+                scene.remove(scene.children[0]); 
+            }
+
+            // Zamin (Neon Grid)
+            const grid = new THREE.GridHelper(100, 50, 0xff00ff, 0x222222);
+            scene.add(grid);
+
+            // Mashina
+            car = createCar();
+            car.position.set(0, 0.25, 0);
+            scene.add(car);
+
+            // Parking spot (Maqsad)
+            const spotGeo = new THREE.BoxGeometry(2, 0.1, 3);
+            const spotMat = new THREE.MeshBasicMaterial({ color: 0x00ff00, wireframe: true });
+            parkingSpot = new THREE.Mesh(spotGeo, spotMat);
+            
+            // Levelga qarab masofani uzoqlashtirish
+            let dist = 10 + (lvl * 2);
+            parkingSpot.position.set(Math.sin(lvl) * 5, 0.05, -dist);
+            scene.add(parkingSpot);
+
+            // Tuzoqlar (Obstacles)
+            obstacles = [];
+            let obstacleCount = 5 + lvl;
+            for(let i=0; i<obstacleCount; i++) {
+                const obsGeo = new THREE.BoxGeometry(1.5, 2, 0.5);
+                const obsMat = new THREE.MeshPhongMaterial({ color: 0xff0000, emissive: 0x330000 });
+                const obs = new THREE.Mesh(obsGeo, obsMat);
+                
+                obs.position.set(
+                    (Math.random() - 0.5) * 15,
+                    1,
+                    - (Math.random() * dist)
+                );
+                
+                // Qiyin darajalarda tuzoqlar harakatlanadi
+                obs.userData = { 
+                    speed: (Math.random() * 0.05) * (lvl / 10),
+                    direction: 1 
+                };
+                
+                scene.add(obs);
+                obstacles.push(obs);
+            }
+            
+            // Chiroqlarni qayta qo'shish
+            const ambientLight = new THREE.AmbientLight(0x404040, 2);
+            scene.add(ambientLight);
+        }
+
+        // 4. Boshqaruv va Fizika
+        window.addEventListener('keydown', (e) => keys[e.code] = true);
+        window.addEventListener('keyup', (e) => keys[e.code] = false);
+
+        function updatePhysics() {
+            if (keys['ArrowUp'] || keys['KeyW']) moveSpeed += 0.01;
+            if (keys['ArrowDown'] || keys['KeyS']) moveSpeed -= 0.01;
+            if (keys['ArrowLeft'] || keys['KeyA']) rotationSpeed += 0.002;
+            if (keys['ArrowRight'] || keys['KeyD']) rotationSpeed -= 0.002;
+            if (keys['Space']) moveSpeed *= 0.9; // Brake
+
+            // Friction (Ishqalanish)
+            moveSpeed *= 0.98;
+            rotationSpeed *= 0.95;
+
+            car.translateX(0);
+            car.translateZ(-moveSpeed);
+            car.rotation.y += rotationSpeed * (moveSpeed * 5);
+
+            // Kamera mashinaga ergashadi
+            const relativeCameraOffset = new THREE.Vector3(0, 5, 10);
+            const cameraOffset = relativeCameraOffset.applyMatrix4(car.matrixWorld);
+            camera.position.lerp(cameraOffset, 0.1);
+            camera.lookAt(car.position);
+
+            // To'qnashuvni tekshirish (Collision)
+            obstacles.forEach(obs => {
+                // Tuzoq harakati
+                if(currentLevel > 5) {
+                    obs.position.x += obs.userData.speed * obs.userData.direction;
+                    if(Math.abs(obs.position.x) > 10) obs.userData.direction *= -1;
+                }
+
+                if(car.position.distanceTo(obs.position) < 1.5) {
+                    resetLevel();
+                }
+            });
+
+            // G'alabani tekshirish
+            if(car.position.distanceTo(parkingSpot.position) < 1.5 && Math.abs(moveSpeed) < 0.02) {
+                document.getElementById('level-complete').style.display = 'block';
+                moveSpeed = 0;
+            }
+        }
+
+        function resetLevel() {
+            moveSpeed = 0;
+            rotationSpeed = 0;
+            car.position.set(0, 0.25, 0);
+            car.rotation.set(0, 0, 0);
+            document.getElementById('status').innerText = "To'qnashuv! Qayta urinib ko'ring.";
+            document.getElementById('status').style.color = "red";
+        }
+
+        function nextLevel() {
+            currentLevel++;
+            if(currentLevel > 100) {
+                alert("TABRIKLAYMIZ! Siz barcha 100 ta levelni yutdingiz!");
+                currentLevel = 1;
+            }
+            document.getElementById('lvl').innerText = currentLevel;
+            document.getElementById('level-complete').style.display = 'none';
+            document.getElementById('status').innerText = "Yaxshi ketmoqdasiz!";
+            document.getElementById('status').style.color = "#0ff";
+            createLevel(currentLevel);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            updatePhysics();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        init();
+    </script>
+</body>
+</html>
